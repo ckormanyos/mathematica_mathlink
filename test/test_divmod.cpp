@@ -145,10 +145,10 @@ namespace local
     return str_result;
   }
 
-  // Use the default mathlink 12.1 kernel location on Win*.
+  // Use the default mathlink 14.0 kernel location on Win*.
   constexpr char independent_test_system_mathlink_location[]
   {
-    "\"C:\\Program Files\\Wolfram Research\\Mathematica\\12.1\\MathKernel.exe\""
+    "\"C:\\Program Files\\Wolfram Research\\Mathematica\\14.0\\MathKernel.exe\""
   };
 
   using mathematica_mathlink_type = mathematica::mathematica_mathlink<independent_test_system_mathlink_location>;
@@ -174,7 +174,7 @@ namespace local
     strm << "result_divmod_is_ok                 : " << std::boolalpha << result       << '\n';
 
     return strm.str();
-  };
+  }
 }
 
 auto main() -> int

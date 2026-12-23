@@ -1,665 +1,306 @@
 ///////////////////////////////////////////////////////////////////////////////
-//  Copyright Christopher Kormanyos 2022 - 2026.
+//  Copyright Christopher Kormanyos 2022 - 2025.
 //  Distributed under the Boost Software License,
 //  Version 1.0. (See accompanying file LICENSE_1_0.txt
 //  or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
+#define WIDE_INTEGER_NAMESPACE ckormanyos
+
 #include <mathematica_mathlink/mathematica_mathlink.h>
 
-#include <boost/int128.hpp>
+#include <boost/math/special_functions/hurwitz_zeta.hpp>
+#include <boost/multiprecision/cpp_bin_float.hpp>
+#include <boost/multiprecision/cpp_complex.hpp>
 
 #include <chrono>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <random>
 #include <sstream>
-#include <type_traits>
+#include <string>
 
-namespace {
-
-class boost_int128_uniform_int_distribution
+namespace local
 {
-public:
-  using result_type = boost::int128::uint128;
+  using random_engine0_type = std::minstd_rand0;
+  using random_engine1_type = std::minstd_rand;
+  using random_engine2_type = std::mt19937_64;
+  using random_engine3_type = std::minstd_rand;
 
-  explicit boost_int128_uniform_int_distribution(const result_type& p_a,
-                                                 const result_type& p_b)
-    : param_a  { p_a },
-      param_b  { p_b },
-      my_range { (p_b - p_a) + 1 } { }
-
-  template<typename GeneratorType>
-  auto operator()(GeneratorType& input_generator) const -> std::enable_if_t<std::numeric_limits<typename GeneratorType::result_type>::digits == 32, result_type>
+  template<typename FloatingPointType>
+  auto is_close_fraction(const FloatingPointType& a,
+                         const FloatingPointType& b,
+                         const FloatingPointType& tol) -> bool
   {
-    const result_type
-      rnd_result
+    using std::fabs;
+    using std::fpclassify;
+
+    using floating_point_type = FloatingPointType;
+
+    const floating_point_type delta { (fpclassify(b) == FP_ZERO) ? fabs(a - b) : fabs(1 - (a / b)) };
+
+    const bool result_is_ok { (delta < tol) };
+
+    return result_is_ok;
+  }
+
+  template<typename EntropyValueType,
+           typename ClockType = std::chrono::high_resolution_clock>
+  auto entropy64() -> EntropyValueType
+  {
+    using entropy_value_type = EntropyValueType;
+    using clock_type         = ClockType;
+
+    std::random_device dev;
+
+    static std::mt19937_64 gen;
+
+    const auto rnd32_lo = static_cast<std::uint32_t>(dev());
+    const auto rnd32_hi = static_cast<std::uint32_t>(dev());
+
+    const auto rnd64 =
+      static_cast<std::uint64_t>
       (
-        std::uint64_t { (std::uint64_t { input_generator() } << 32U) | std::uint64_t { input_generator() } },
-        std::uint64_t { (std::uint64_t { input_generator() } << 32U) | std::uint64_t { input_generator() } }
+          static_cast<std::uint64_t>(static_cast<std::uint64_t>(rnd32_hi) << static_cast<unsigned>(UINT8_C(32)))
+        | static_cast<std::uint64_t>(rnd32_lo)
       );
 
-    return set_in_range(rnd_result);
+    gen.seed(static_cast<typename std::mt19937_64::result_type>(rnd64));
+
+    const auto rd = gen();
+
+    const auto tp =
+      static_cast<std::uint64_t>
+      (
+        std::chrono::duration_cast<std::chrono::nanoseconds>
+        (
+          clock_type::now().time_since_epoch()
+        ).count()
+      );
+
+    return
+      static_cast<entropy_value_type>
+      (
+        static_cast<std::uint64_t>(rd + tp)
+      );
   }
 
-  template<typename GeneratorType>
-  auto operator()(GeneratorType& input_generator) const -> std::enable_if_t<std::numeric_limits<typename GeneratorType::result_type>::digits == 64, result_type>
+  random_engine1_type eng0 { };
+  random_engine1_type eng1 { };
+  random_engine2_type eng2 { };
+  random_engine3_type eng3 { };
+
+  auto dist0 = std::uniform_int_distribution<unsigned>
   {
-    const result_type rnd_result { input_generator(), input_generator() };
-
-    return set_in_range(rnd_result);
-  }
-
-private:
-  const result_type param_a;
-  const result_type param_b;
-  const result_type my_range;
-
-  auto set_in_range(const result_type& rnd_result) const -> result_type
-  {
-    return (rnd_result % my_range) + param_a;
-  }
-};
-
-} // anonymous namespace
-
-namespace local_solovay_strassen {
-
-namespace detail {
-
-template<typename UnsignedIntegerType>
-auto jacobi(UnsignedIntegerType a, UnsignedIntegerType n) -> int;
-
-template<typename UnsignedIntegerType>
-auto jacobi(UnsignedIntegerType a, UnsignedIntegerType n) -> int
-{
-  // Calculate the integer's Jacobi symbol.
-
-  // LCOV_EXCL_START
-    // Is the prime candidate equal to zero or an even integer?
-    // If so, then it is not prime (false).
-
-  if(   ((static_cast<std::uint_fast8_t>(n) == 0U) && (n== 0U))
-     || ((static_cast<std::uint_fast8_t>(n) % 2U) == 0U))
-  {
-    return 0;
-  }
-  // LCOV_EXCL_STOP
-
-  a %= n;
-
-  int result { 1 };
-
-  while(a != 0)
-  {
-    while((static_cast<::std::uint_fast8_t>(a) % 2U) == 0U)
-    {
-      a /= 2U;
-
-      const ::std::uint_fast8_t r { static_cast<::std::uint_fast8_t>(n % 8U) }; // NOLINT(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
-
-      if(   ((static_cast<::std::uint_fast8_t>(r) == 3U) && (r == 3U))  // NOLINT(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
-         || ((static_cast<::std::uint_fast8_t>(r) == 5U) && (r == 5U))) // NOLINT(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
-      {
-        result = -result;
-      }
-    }
-
-    ::std::swap(a, n);
-
-    const unsigned a_mod_4 { static_cast<std::uint_fast8_t>(a % 4U) }; // NOLINT(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
-    const unsigned n_mod_4 { static_cast<std::uint_fast8_t>(n % 4U) }; // NOLINT(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
-
-    if((a_mod_4 == 3U) && (n_mod_4 == 3U)) // NOLINT(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
-    {
-      result = -result;
-    }
-
-    a %= n;
-  }
-
-  const bool n_is_one { ((static_cast<std::uint_fast8_t>(n) == 1U) && (n == 1U)) };
-
-  return (n_is_one ? result : 0);
-}
-
-} // namespace detail
-
-template<typename UnsignedIntegerType,
-         typename DistributionType,
-         typename GeneratorType>
-auto solovay_strassen(const UnsignedIntegerType& np, const int iterations, DistributionType& distribution, GeneratorType& generator) -> bool; // NOLINT(readability-avoid-const-params-in-decls)
-
-template<typename UnsignedIntegerType,
-         typename DistributionType,
-         typename GeneratorType>
-auto solovay_strassen(const UnsignedIntegerType& np, const int iterations, DistributionType& distribution, GeneratorType& generator) -> bool // NOLINT(readability-avoid-const-params-in-decls)
-{
-  using local_limb_type = std::uint64_t;
-
-  // Perform a Solovay-Strassen primality test.
-
-  // Table[Prime[i], {i, 2, 49, 1}] =
-  // {
-  //     3,   5,   7,  11,  13,  17,  19,  23,
-  //    29,  31,  37,  41,  43,  47,  53,  59,
-  //    61,  67,  71,  73,  79,  83,  89,  97,
-  //   101, 103, 107, 109, 113, 127, 131, 137,
-  //   139, 149, 151, 157, 163, 167, 173, 179,
-  //   181, 191, 193, 197, 199, 211, 223, 227
-  // }
-  // See also:
-  // https://www.wolframalpha.com/input/?i=Table%5BPrime%5Bi%5D%2C+%7Bi%2C+2%2C+49%7D%5D
-
-  const std::array<local_limb_type, static_cast<std::size_t>(UINT8_C(48))> small_primes =
-  {
-    static_cast<local_limb_type>(UINT8_C(  3)), static_cast<local_limb_type>(UINT8_C(  5)), static_cast<local_limb_type>(UINT8_C(  7)), static_cast<local_limb_type>(UINT8_C( 11)), static_cast<local_limb_type>(UINT8_C( 13)), static_cast<local_limb_type>(UINT8_C( 17)), static_cast<local_limb_type>(UINT8_C( 19)), static_cast<local_limb_type>(UINT8_C( 23)),
-    static_cast<local_limb_type>(UINT8_C( 29)), static_cast<local_limb_type>(UINT8_C( 31)), static_cast<local_limb_type>(UINT8_C( 37)), static_cast<local_limb_type>(UINT8_C( 41)), static_cast<local_limb_type>(UINT8_C( 43)), static_cast<local_limb_type>(UINT8_C( 47)), static_cast<local_limb_type>(UINT8_C( 53)), static_cast<local_limb_type>(UINT8_C( 59)),
-    static_cast<local_limb_type>(UINT8_C( 61)), static_cast<local_limb_type>(UINT8_C( 67)), static_cast<local_limb_type>(UINT8_C( 71)), static_cast<local_limb_type>(UINT8_C( 73)), static_cast<local_limb_type>(UINT8_C( 79)), static_cast<local_limb_type>(UINT8_C( 83)), static_cast<local_limb_type>(UINT8_C( 89)), static_cast<local_limb_type>(UINT8_C( 97)),
-    static_cast<local_limb_type>(UINT8_C(101)), static_cast<local_limb_type>(UINT8_C(103)), static_cast<local_limb_type>(UINT8_C(107)), static_cast<local_limb_type>(UINT8_C(109)), static_cast<local_limb_type>(UINT8_C(113)), static_cast<local_limb_type>(UINT8_C(127)), static_cast<local_limb_type>(UINT8_C(131)), static_cast<local_limb_type>(UINT8_C(137)),
-    static_cast<local_limb_type>(UINT8_C(139)), static_cast<local_limb_type>(UINT8_C(149)), static_cast<local_limb_type>(UINT8_C(151)), static_cast<local_limb_type>(UINT8_C(157)), static_cast<local_limb_type>(UINT8_C(163)), static_cast<local_limb_type>(UINT8_C(167)), static_cast<local_limb_type>(UINT8_C(173)), static_cast<local_limb_type>(UINT8_C(179)),
-    static_cast<local_limb_type>(UINT8_C(181)), static_cast<local_limb_type>(UINT8_C(191)), static_cast<local_limb_type>(UINT8_C(193)), static_cast<local_limb_type>(UINT8_C(197)), static_cast<local_limb_type>(UINT8_C(199)), static_cast<local_limb_type>(UINT8_C(211)), static_cast<local_limb_type>(UINT8_C(223)), static_cast<local_limb_type>(UINT8_C(227))
+    static_cast<unsigned>(UINT8_C(0)),
+    static_cast<unsigned>(UINT8_C(1))
   };
 
+  auto dist1 = std::uniform_int_distribution<unsigned>
   {
-    // Handle even numbers.
-    const auto n0 = static_cast<local_limb_type>(np);
+    static_cast<unsigned>(UINT8_C(1)),
+    static_cast<unsigned>(UINT8_C(9))
+  };
 
-    const auto n_is_even =
-      (static_cast<local_limb_type>(n0 & static_cast<local_limb_type>(UINT8_C(1))) == static_cast<local_limb_type>(UINT8_C(0)));
+  auto dist2 = std::uniform_int_distribution<unsigned>
+  {
+    static_cast<unsigned>(UINT8_C(0)),
+    static_cast<unsigned>(UINT8_C(9))
+  };
 
-    if(n_is_even)
+  auto dist3 = std::uniform_int_distribution<int>
+  {
+    static_cast<int>(INT8_C(-1)),
+    static_cast<int>(INT8_C(1))
+  };
+
+  template<typename FloatingPointType>
+  auto get_random_scientific_float_string(const FloatingPointType&) -> std::string
+  {
+    static auto seed_prescaler = static_cast<unsigned>(UINT8_C(0));
+
+    auto str_result = std::string { };
+
+    if(static_cast<unsigned>(seed_prescaler % static_cast<unsigned>(UINT16_C(2048))) == static_cast<unsigned>(UINT8_C(0)))
     {
-      // If true:
-      // Handle the trivial special case of 2, which is prime.
+      const auto ent0 = entropy64<std::uint64_t>();
+      const auto ent1 = entropy64<std::uint64_t>();
+      const auto ent2 = entropy64<std::uint64_t>();
+      const auto ent3 = entropy64<std::uint64_t>();
 
-      // If false:
-      // The prime candidate is not prime because it is either
-      // even and larger than 2 or equal to zero. Herewith, we
-      // handle non-prime even numbers and the non-primality of 0.
-      const bool
-        is_prime_two_or_is_non_prime_even
-        {
-          ((n0 == static_cast<local_limb_type>(UINT8_C(2))) && (np == unsigned { UINT8_C(2) }))
-        };
-
-      return is_prime_two_or_is_non_prime_even;
+      eng0.seed(static_cast<typename random_engine0_type::result_type>(ent0));
+      eng1.seed(static_cast<typename random_engine1_type::result_type>(ent1));
+      eng2.seed(static_cast<typename random_engine2_type::result_type>(ent2));
+      eng3.seed(static_cast<typename random_engine3_type::result_type>(ent3));
     }
 
-    if((n0 <= small_primes.back()) && (np <= small_primes.back()))
+    ++seed_prescaler;
+
+    const auto is_neg = (dist0(eng0) == static_cast<unsigned>(UINT8_C(1)));
+
+    if(is_neg) { str_result = "-0."; }
+    else       {str_result = "0."; }
+
+    const auto first_digit_as_char =
+      static_cast<char>
+      (
+        static_cast<unsigned>
+        (
+          dist1(eng1) + static_cast<unsigned>(UINT8_C(0x30))
+        )
+      );
+
+    str_result.push_back(first_digit_as_char);
+
+    auto len = static_cast<unsigned>(static_cast<int>(std::numeric_limits<FloatingPointType>::digits10 + static_cast<int>(INT8_C(2))));
+
+    len = static_cast<unsigned>(len * 1.3F);
+
+    for(auto i = static_cast<unsigned>(UINT8_C(1)); i < len; ++i)
     {
-      // This handles the trivial special case of the (non-primality) of 1.
-      if(n0 == static_cast<local_limb_type>(UINT8_C(1)))
-      {
-        return false;
-      }
+      const auto next_digit_as_char =
+        static_cast<char>
+        (
+          static_cast<unsigned>
+          (
+            dist2(eng2) + static_cast<unsigned>(UINT8_C(0x30))
+          )
+        );
 
-      // Exclude pure small primes from the small_primes table.
-      // We are already restricted to np <= small_primes.back()
-      // via the query above. So it is sufficient to test only
-      // the lowest limb.
-      bool is_small_prime { false };
-
-      for(const auto& small_p : small_primes)
-      {
-        if(static_cast<local_limb_type>(n0 == small_p))
-        {
-          is_small_prime = true;
-
-          break;
-        }
-      }
-
-      if(is_small_prime)
-      {
-        return true;
-      }
+      str_result.push_back(next_digit_as_char);
     }
 
-    // Handle numbers divisible by small primes in the small_primes table.
-    bool is_small_prime_divisible { false };
+    str_result += "`" + std::to_string(len - 1U);
+    str_result += "*10^" + std::to_string(dist3(eng3));
 
-    for(const auto& small_p : small_primes)
-    {
-      // This test does not include the secondary query if (np == small_p).
-      // Thisis OK here because exact small primes have already been
-      // filtered out above.
-
-      if((np % small_p) == static_cast<local_limb_type>(UINT8_C(0)))
-      {
-        is_small_prime_divisible = true;
-
-        break;
-      }
-    }
-
-    if(is_small_prime_divisible)
-    {
-      return false;
-    }
+    return str_result;
   }
 
-  using local_wide_integer_type = UnsignedIntegerType;
-
-  for(int i = 0; i < iterations; ++i)
-  {
-    local_wide_integer_type a { distribution(generator) };
-
-    local_wide_integer_type g = gcd(a, np);
-
-    if((static_cast<std::uint_fast8_t>(g) > 1U) && (g > 1U))
-    {
-      return false;
-    }
-
-    const int jac = detail::jacobi(a, np);
-
-    if(jac == 0)
-    {
-      return false;
-    }
-
-    const local_wide_integer_type exponent { (np - 1) / 2 };
-    const local_wide_integer_type mod_exp { powm(a, exponent, np) };
-
-    const local_wide_integer_type jacobian { (jac == -1) ? (np - 1) : local_wide_integer_type { jac } };
-
-    if(mod_exp != (jacobian % np))
-    {
-      return false;
-    }
-  }
-
-  // The candidate is probably prime.
-  return true;
-}
-
-} // namespace local_solovay_strassen
-
-namespace prime_q
-{
   // Use the default mathlink 14.0 kernel location on Win*.
   constexpr char independent_test_system_mathlink_location[]
   {
     "\"C:\\Program Files\\Wolfram Research\\Mathematica\\14.0\\MathKernel.exe\""
   };
 
-  using local_mathematica_mathlink_type = mathematica::mathematica_mathlink<independent_test_system_mathlink_location>;
+  using mathematica_mathlink_type = mathematica::mathematica_mathlink<independent_test_system_mathlink_location>;
 
-  template<typename DistributionType,
-           typename RandomEngineType,
-           typename UnsignedIntegralType>
-  auto set_prime_candidate(RandomEngineType& engine, DistributionType& dist, UnsignedIntegralType& prime_candidate) -> bool;
+  using mp_float_backend   = boost::multiprecision::cpp_bin_float<101>;
+  using mp_complex_backend = boost::multiprecision::complex_adaptor<mp_float_backend>;
+  using mp_complex         = boost::multiprecision::number<mp_complex_backend, boost::multiprecision::et_off>;
+  using mp_real            = typename mp_complex::value_type;
+}
 
-  template<typename IntegralTimePointType,
-           typename ClockType = ::std::chrono::high_resolution_clock>
-  auto time_point() -> IntegralTimePointType;
-
-  template<typename DistributionType,
-           typename RandomEngineType1,
-           typename RandomEngineType2,
-           typename UnsignedIntegralType>
-  auto get_pseudo_random_prime(DistributionType& dist,
-                               RandomEngineType1& generator1,
-                               RandomEngineType2& generator2,
-                               UnsignedIntegralType* p_prime = nullptr,
-                               local_mathematica_mathlink_type* p_mlink = nullptr) -> bool;
-
-  ::std::uint32_t seed_prescaler { };
-  ::std::uint64_t trials_total_times1000 { };
-
-  template<typename DistributionType,
-           typename RandomEngineType,
-           typename UnsignedIntegralType>
-  auto set_prime_candidate(RandomEngineType& engine, DistributionType& dist, UnsignedIntegralType& prime_candidate) -> bool
-  {
-    using unsigned_integral_type = UnsignedIntegralType;
-    using limb_type              = ::std::uint64_t;
-
-    bool result_set_n_is_ok { false };
-
-    prime_candidate = dist(engine);
-
-    using limb_type = ::std::uint64_t;
-
-    static_assert(std::numeric_limits<unsigned_integral_type>::digits >= 2 * ::std::numeric_limits<limb_type>::digits,
-                  "Error: this subroutine is designed for 128 bits or more");
-
-    constexpr unsigned
-      right_shift_amount
-      {
-          ::std::numeric_limits<unsigned_integral_type>::digits
-        - ::std::numeric_limits<limb_type>::digits
-      };
-
-    const limb_type hi_limb { prime_candidate >> static_cast<unsigned>(right_shift_amount) };
-
-    const ::std::uint8_t
-      has_enough_hi_bits_check
-      {
-        static_cast<::std::uint8_t>
-        (
-          static_cast<::std::uint8_t>
-          (
-              (hi_limb >> static_cast<unsigned>(std::numeric_limits<limb_type>::digits - 4))
-            & ::std::uint8_t { UINT8_C(0xE) }
-          )
-        )
-      };
-
-    // Check for non-zero high bits when obtaining the next prime candidate.
-    // This check ensure that the width of the prime candidate remains close
-    // to the maximum of its type.
-
-    if(has_enough_hi_bits_check != ::std::uint8_t { UINT8_C(0) })
-    {
-      const limb_type lo_limb = static_cast<limb_type>(prime_candidate);
-
-      const ::std::uint8_t
-        lo_bit
-        {
-          static_cast<::std::uint8_t>
-          (
-            static_cast<::std::uint8_t>(lo_limb) & ::std::uint8_t { UINT8_C(1) }
-          )
-        };
-
-      // Remove all even candidates since they are non-prime.
-      if(lo_bit != ::std::uint8_t { UINT8_C(0) })
-      {
-        const ::std::uint8_t
-          lo_digit10
-          {
-            static_cast<::std::uint8_t>(prime_candidate % ::std::uint8_t { UINT8_C(10) })
-          };
-
-        // Continue by removing candidates having trailing digit 5.
-        // The result is all candidates have trailing digit 1,3,7,9
-
-        if(lo_digit10 != ::std::uint8_t { UINT8_C(5) })
-        {
-          // Now remove candidates having digital root 3, 6 or 9
-          // because these are divisible by 3 and thus non-prime.
-
-          // To compute the digital root of n dr(n), use
-          // dr(n) = 1 + (n - 1) % 9.
-          const unsigned_integral_type
-            n_minus_one
-            {
-              prime_candidate - static_cast<limb_type>( unsigned { UINT8_C(1) })
-            };
-
-          const ::std::uint8_t
-            digital_root
-            {
-              static_cast<::std::uint8_t>
-              (
-                  ::std::uint8_t { UINT8_C(1) }
-                + static_cast<::std::uint8_t>(n_minus_one % ::std::uint8_t { UINT8_C(9) })
-              )
-            };
-
-          const bool
-            not_digital_root_of_3_6_or_9
-            {
-                 (digital_root != ::std::uint8_t { UINT8_C(3) })
-              && (digital_root != ::std::uint8_t { UINT8_C(6) })
-              && (digital_root != ::std::uint8_t { UINT8_C(9) })
-            };
-
-          if(not_digital_root_of_3_6_or_9)
-          {
-            // We have found a viable prime candidate. Use this prime
-            // candidate to start a new Miller-Rabin primality test.
-
-            result_set_n_is_ok = true;
-
-            // Increment the trials-times-1000 counter by one new trial (add 1,000).
-            trials_total_times1000 = ::std::uint64_t { trials_total_times1000 + unsigned { UINT16_C(1000) } };
-          }
-        }
-      }
-    }
-
-    return result_set_n_is_ok;
-  }
-
-  template<typename IntegralTimePointType,
-           typename ClockType>
-  auto time_point() -> IntegralTimePointType
-  {
-    using local_integral_time_point_type = IntegralTimePointType;
-    using local_clock_type               = ClockType;
-
-    const auto current_now =
-      static_cast<::std::uintmax_t>
-      (
-        ::std::chrono::duration_cast<::std::chrono::nanoseconds>
-        (
-          local_clock_type::now().time_since_epoch()
-        ).count()
-      );
-
-    return static_cast<local_integral_time_point_type>(current_now);
-  }
-
-  template<typename DistributionType,
-           typename RandomEngineType1,
-           typename RandomEngineType2,
-           typename UnsignedIntegralType>
-  auto get_pseudo_random_prime(DistributionType& dist1,
-                               RandomEngineType1& generator1,
-                               RandomEngineType2& generator2,
-                               UnsignedIntegralType* p_prime,
-                               local_mathematica_mathlink_type* p_mlink) -> bool
-  {
-    using local_wide_integer_type = UnsignedIntegralType;
-
-    local_wide_integer_type p0 { };
-
-    bool result_total_is_ok { true };
-
-    for(;;)
-    {
-      while(!set_prime_candidate(generator1, dist1, p0)) { ; }
-
-      using local_unsigned_fast_type = unsigned;
-
-      constexpr local_unsigned_fast_type number_of_trials { UINT8_C(56) };
-
-      using local_distribution_type = DistributionType;
-
-      local_distribution_type dist2 { local_wide_integer_type { 2U }, p0 - 1U };
-
-      const bool
-        result_candidate_is_prime
-        {
-          local_solovay_strassen::solovay_strassen
-          (
-            p0,
-            number_of_trials,
-            dist2,
-            generator2
-          )
-        };
-
-      if(result_candidate_is_prime)
-      {
-        result_total_is_ok = (result_candidate_is_prime && result_total_is_ok);
-
-        break;
-      }
-      else if(p_mlink != nullptr)
-      {
-        // If a non-null Mathlink object has been provided, then check
-        // each suspected non-prime for non-primality also via Mathlink.
-
-        const ::std::string str_non_prime_candidate { to_string(p0) };
-
-        const ::std::string str_cmd { "PrimeQ[" + str_non_prime_candidate + "]" };
-
-        ::std::string str_rsp { };
-
-        p_mlink->send_command(str_cmd, &str_rsp);
-
-        const bool result_non_prime_candidate_is_ok { (str_rsp.find("False") != ::std::string::npos) };
-
-        result_total_is_ok = (result_non_prime_candidate_is_ok && result_total_is_ok);
-
-        if(!result_total_is_ok)
-        {
-          ::std::cout << "\nError: p0: "
-                      << p0
-                      << "\nML disagrees with non-prime (the response was !False), and thus it is prime."
-                      << "\nBut wide_integer did not properly identify the candidate to be prime.\n"
-                      << ::std::endl;
-
-          break;
-        }
-      }
-
-      ++seed_prescaler;
-
-      const auto
-        seed_prescaler_mod1024
-        {
-          static_cast<::std::uint32_t>(seed_prescaler % static_cast<::std::uint32_t>(UINT16_C(1024)))
-        };
-
-      if(seed_prescaler_mod1024 == static_cast<::std::uint32_t>(UINT8_C(0)))
-      {
-        using random_engine1_type = RandomEngineType1;
-        using random_engine2_type = RandomEngineType2;
-
-        using random_engine1_result_type = typename random_engine1_type::result_type;
-        using random_engine2_result_type = typename random_engine2_type::result_type;
-
-        generator1.seed(time_point<random_engine1_result_type>());
-        generator2.seed(time_point<random_engine2_result_type>());
-      }
-    }
-
-    if(p_prime != nullptr)
-    {
-      *p_prime = p0;
-    }
-
-    return result_total_is_ok;
-  }
-} // namespace prime_q
-
-auto main() -> int;
+volatile unsigned debug { };
 
 auto main() -> int
 {
-  using random_engine1_type = ::std::linear_congruential_engine<::std::uint32_t, UINT32_C(48271), UINT32_C(0), UINT32_C(2147483647)>;
-  using random_engine2_type = ::std::mt19937_64;
+  local::mathematica_mathlink_type mlnk;
 
-  random_engine1_type generator1 { prime_q::time_point<typename random_engine1_type::result_type>() };
-  random_engine2_type generator2 { prime_q::time_point<typename random_engine2_type::result_type>() };
+  auto result_total_is_ok = true;
 
-  using local_wide_integer_type = boost::int128::uint128;
-  using local_distribution_type = boost_int128_uniform_int_distribution;
-
-  // Select prime candidates from high in the value range of the type.
-  // The higher bits in the lower bound of the range are set because
-  // statistics are collected to verify the prime number dsnsity.
-  // For this purpose, it's best to have prime candidates with relatively
-  // close to the widest bit-range of the type.
-
-  constexpr local_wide_integer_type
-    dist_min
-    {
-      BOOST_INT128_UINT128_C(0xA0000000'00000000'00000000'00000001)
-    };
-
-  // The maximum value in the range is max(uint128_t) - 1.
-  local_distribution_type
-    dist
-    {
-      dist_min,
-      (::std::numeric_limits<local_wide_integer_type>::max)() - 1
-    };
-
-  using prime_q::local_mathematica_mathlink_type;
-
-  local_mathematica_mathlink_type mlnk { };
-
-  bool result_total_is_ok { true };
-
-  constexpr ::std::uint32_t max_index { ::std::uint32_t { UINT32_C(0x20000) } };
-
-  ::std::uint32_t run_index { ::std::uint32_t { UINT32_C(0) } };
+  constexpr auto max_index = static_cast<std::uint32_t>(UINT32_C(4000000));
+            auto run_index = static_cast<std::uint32_t>(UINT32_C(0));
 
   for( ; ((run_index < max_index) && result_total_is_ok); ++run_index)
   {
-    local_wide_integer_type prime_candidate { };
+    using local::mp_complex;
+    using local::mp_real;
 
-    const bool result_get_prime_candidate_is_ok { prime_q::get_pseudo_random_prime(dist, generator1, generator2, &prime_candidate, &mlnk) };
+    const auto str_sr = local::get_random_scientific_float_string(mp_real { });
+    const auto str_si = local::get_random_scientific_float_string(mp_real { });
+          auto str_ar = local::get_random_scientific_float_string(mp_real { });
+    const auto str_ai = local::get_random_scientific_float_string(mp_real { });
 
-    result_total_is_ok = (result_get_prime_candidate_is_ok && result_total_is_ok);
+    if(str_ar.front() == '-') { str_ar.erase(0U, 1U); }
 
-    const ::std::string str_prime_candidate { to_string(prime_candidate) };
+    // Make the commands for the individual real and imaginary parts.
+    // TODO: Adapt the send_command function for multiple packets.
+    //       When that works, there's no need for two redundant commands.
 
-    const ::std::string str_cmd { "PrimeQ[" + str_prime_candidate + "]" };
+    const auto str_cmd_zeta_re   = "Re[N[HurwitzZeta[" + str_sr + "+" + str_si + " I," + str_ar + + "+" + str_ai + " I" "]," + std::to_string(std::numeric_limits<local::mp_real>::digits10) + "]]";
+    const auto str_cmd_zeta_im   = "Im[N[HurwitzZeta[" + str_sr + "+" + str_si + " I," + str_ar + + "+" + str_ai + " I" "]," + std::to_string(std::numeric_limits<local::mp_real>::digits10) + "]]";
 
-    ::std::string str_rsp { };
+    std::string str_rsp_re { };
+    std::string str_rsp_im { };
 
-    mlnk.send_command(str_cmd, &str_rsp);
+    mlnk.send_command(str_cmd_zeta_re,  &str_rsp_re);
+    mlnk.send_command(str_cmd_zeta_im,  &str_rsp_im);
 
-    const bool result_prime_candidate_is_ok { (str_rsp.find("True") != ::std::string::npos) };
+    std::string str_rsp_orig_re { str_rsp_re };
+    std::string str_rsp_orig_im { str_rsp_im };
 
-    result_total_is_ok = (result_prime_candidate_is_ok && result_total_is_ok);
+    auto pos_end_prec_re { str_rsp_re.rfind('`') };
+    auto pos_end_prec_im { str_rsp_im.rfind('`') };
 
-    const float
-      ratio
-      {
-        static_cast<float>
-        (
-            prime_q::trials_total_times1000
-          / ::std::uint32_t { run_index + unsigned { UINT8_C(1) } }
-        )
-        / 1000.0F
-      };
+    if(pos_end_prec_re != std::string::npos) { str_rsp_re = str_rsp_re.substr(0U, pos_end_prec_re); }
+    if(pos_end_prec_im != std::string::npos) { str_rsp_im = str_rsp_im.substr(0U, pos_end_prec_im); }
 
-    ::std::string str_report_this_prime { };
+    auto pos_end_exp10_re { str_rsp_orig_re.rfind('^') };
+    auto pos_end_exp10_im { str_rsp_orig_im.rfind('^') };
 
+    if(pos_end_exp10_re != std::string::npos) { str_rsp_re += "E" + str_rsp_orig_re.substr(pos_end_exp10_re + 1); }
+    if(pos_end_exp10_im != std::string::npos) { str_rsp_im += "E" + str_rsp_orig_im.substr(pos_end_exp10_im + 1); }
+
+    const mp_complex hz_ctrl { mp_real { str_rsp_re }, mp_real { str_rsp_im } };
+
+    const std::string str_mp_sr { str_sr.substr(0U, str_sr.rfind('`')) + "E" + str_sr.substr(str_sr.rfind('^') + 1) };
+    const std::string str_mp_si { str_si.substr(0U, str_si.rfind('`')) + "E" + str_si.substr(str_si.rfind('^') + 1) };
+    const std::string str_mp_ar { str_ar.substr(0U, str_ar.rfind('`')) + "E" + str_ar.substr(str_ar.rfind('^') + 1) };
+    const std::string str_mp_ai { str_ai.substr(0U, str_ai.rfind('`')) + "E" + str_ai.substr(str_ai.rfind('^') + 1) };
+
+    const mp_complex s { mp_real { str_mp_sr }, mp_real { str_mp_si } };
+    const mp_complex a { mp_real { str_mp_ar }, mp_real { str_mp_ai } };
+
+    const mp_complex hz { boost::math::hurwitz_zeta(s, a) };
+
+    const bool result_precheck_re_is_ok { local::is_close_fraction(hz.real(), hz_ctrl.real(), std::numeric_limits<mp_real>::epsilon() * 1.0E10) };
+    const bool result_precheck_im_is_ok { local::is_close_fraction(hz.imag(), hz_ctrl.imag(), std::numeric_limits<mp_real>::epsilon() * 1.0E10) };
+
+    const bool high_tolerance_error { ((!result_precheck_re_is_ok) || (!result_precheck_im_is_ok)) };
+
+    if(high_tolerance_error)
     {
-      ::std::stringstream strm { };
+      std::stringstream strm { };
 
-      strm << "trial: "
-           << ::std::setw(std::streamsize { INT8_C(9) })
-           << ::std::right
-           << (run_index + 1)
-           << ", p: "
-           << ::std::setw(std::streamsize { ::std::numeric_limits<local_wide_integer_type>::digits10 + 1 })
-           << ::std::right
-           << str_prime_candidate
-           << ", prime? "
-           << ::std::boolalpha
-           << result_prime_candidate_is_ok
-           << ", pi': "
-           << ::std::fixed
-           << ::std::setprecision(2)
-           << ratio
-           ;
+      strm <<   "s: " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << s
+           << "\na: " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << a
+           << "\nhigh tolerance error";
 
-      str_report_this_prime = strm.str();
+      std::cout << '\n' + strm.str() << std::endl;
     }
 
-    ::std::cout << str_report_this_prime << ::std::endl;
+    const bool result_re_is_ok { local::is_close_fraction(hz.real(), hz_ctrl.real(), std::numeric_limits<mp_real>::epsilon() * 1.0E30) };
+    const bool result_im_is_ok { local::is_close_fraction(hz.imag(), hz_ctrl.imag(), std::numeric_limits<mp_real>::epsilon() * 1.0E30) };
+
+    result_total_is_ok = (result_re_is_ok && result_im_is_ok && result_total_is_ok);
+
+    if(!result_total_is_ok)
+    {
+      ++debug;
+    }
+
+    if(high_tolerance_error)
+    {
+      std::stringstream strm { };
+
+      strm <<   "hz                : " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << hz
+           << "\nhz_ctrl           : " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << hz_ctrl
+           << "\nresult_total_is_ok: " << std::boolalpha << result_total_is_ok;
+
+      std::cout << '\n' + strm.str() << std::endl;
+    }
   }
 
+  result_total_is_ok = ((run_index == max_index) && result_total_is_ok);
+
   {
-    result_total_is_ok = ((run_index == max_index) && result_total_is_ok);
+    std::stringstream strm;
 
-    ::std::stringstream strm { };
+    strm << '\n';
+    strm << "Summary                            : " << run_index      << " trials"           << '\n';
+    strm << "result_total_is_ok                 : " << std::boolalpha << result_total_is_ok  << '\n';
 
-    strm << "Summary                   : " << run_index        << " trials"          << '\n';
-    strm << "result_total_is_ok        : " << ::std::boolalpha << result_total_is_ok << '\n';
-
-    ::std::cout << ::std::endl << strm.str() << ::std::endl;
+    std::cout << strm.str() << std::endl;
   }
 
   return (result_total_is_ok ? 0 : -1);

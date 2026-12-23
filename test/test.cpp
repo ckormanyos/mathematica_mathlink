@@ -1,5 +1,5 @@
 ///////////////////////////////////////////////////////////////////////////////
-//  Copyright Christopher Kormanyos 2022 - 2025.
+//  Copyright Christopher Kormanyos 2026.
 //  Distributed under the Boost Software License,
 //  Version 1.0. (See accompanying file LICENSE_1_0.txt
 //  or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -190,8 +190,6 @@ namespace local
   using mp_real            = typename mp_complex::value_type;
 }
 
-volatile unsigned debug { };
-
 auto main() -> int
 {
   local::mathematica_mathlink_type mlnk;
@@ -273,11 +271,6 @@ auto main() -> int
     const bool result_im_is_ok { local::is_close_fraction(hz.imag(), hz_ctrl.imag(), std::numeric_limits<mp_real>::epsilon() * 1.0E30) };
 
     result_total_is_ok = (result_re_is_ok && result_im_is_ok && result_total_is_ok);
-
-    if(!result_total_is_ok)
-    {
-      ++debug;
-    }
 
     if(high_tolerance_error)
     {

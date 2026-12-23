@@ -46,11 +46,11 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(ProjectDir);C:\Users\ckorm\Documents\Ks\PC_Software\NumericalPrograms\ExtendedNumberTypes\wide_integer;C:\ChrisGitRepos\cppalliance\int128\include;C:\ChrisGitRepos\modular_boost\math\include;C:\boost\boost_1_90_0;$(IncludePath)</IncludePath>
+    <IncludePath>$(ProjectDir);C:\Users\ckorm\Documents\Ks\PC_Software\NumericalPrograms\ExtendedNumberTypes\wide_integer;C:\ChrisGitRepos\modular_boost\multiprecision\include;C:\ChrisGitRepos\modular_boost\math\include;C:\boost\boost_1_90_0;$(IncludePath)</IncludePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(ProjectDir);C:\Users\ckorm\Documents\Ks\PC_Software\NumericalPrograms\ExtendedNumberTypes\wide_integer;C:\ChrisGitRepos\cppalliance\int128\include;C:\ChrisGitRepos\modular_boost\math\include;C:\boost\boost_1_90_0;$(IncludePath)</IncludePath>
+    <IncludePath>$(ProjectDir);C:\Users\ckorm\Documents\Ks\PC_Software\NumericalPrograms\ExtendedNumberTypes\wide_integer;C:\ChrisGitRepos\modular_boost\multiprecision\include;C:\ChrisGitRepos\modular_boost\math\include;C:\boost\boost_1_90_0;$(IncludePath)</IncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
@@ -112,10 +112,6 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="test\test_std_big_int_mul.cpp">
-      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
-      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
-    </ClCompile>
     <ClCompile Include="test\test_divmod.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
@@ -124,11 +120,11 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="test\test_prime.cpp">
+    <ClCompile Include="test\test_hurwitz_zeta_versus_boost.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="test\test_prime_int128.cpp">
+    <ClCompile Include="test\test_prime.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClCompile>

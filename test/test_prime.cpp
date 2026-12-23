@@ -34,8 +34,8 @@ auto jacobi(UnsignedIntegerType a, UnsignedIntegerType n) -> int
   // Calculate the integer's Jacobi symbol.
 
   // LCOV_EXCL_START
-    // Is the prime candidate equal to zero or an even integer?
-    // If so, then it is not prime (false).
+  // Is the prime candidate equal to zero or an even integer?
+  // If so, then it is not prime (false).
 
   if(   ((static_cast<std::uint_fast8_t>(n) == 0U) && (n== 0U))
      || ((static_cast<std::uint_fast8_t>(n) % 2U) == 0U))
@@ -525,10 +525,11 @@ auto main() -> int
   #endif
 
   // Select prime candidates from high in the value range of the type.
-  // The higher bits in the lower bound of the range are set because
-  // statistics are collected to verify the prime number dsnsity.
-  // For this purpose, it's best to have prime candidates with relatively
-  // close to the widest bit-range of the type.
+  // In particular, ensure that the higher bits in the lower bound
+  // of the range are set. This is because statistics are collected
+  // to verify the prime number density at a particular bit width.
+  // For this purpose, it's best to have prime candidates that are
+  // relatively close to the widest bit-range of the type.
 
   constexpr local_wide_integer_type
     dist_min

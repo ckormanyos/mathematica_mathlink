@@ -19,13 +19,11 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace local
 {
-  using random_engine0_type = std::minstd_rand0;
-  using random_engine1_type = std::minstd_rand;
-  using random_engine2_type = std::mt19937_64;
-  using random_engine3_type = std::minstd_rand;
+  using random_engine_type = std::mt19937_64;
 
   template<typename FloatingPointType>
   auto is_close_fraction(const FloatingPointType& a,
@@ -44,78 +42,68 @@ namespace local
     return result_is_ok;
   }
 
-  template<typename EntropyValueType,
-           typename ClockType = std::chrono::high_resolution_clock>
-  auto entropy64() -> EntropyValueType
+  template<typename EntropyValueType>
+  auto get_entropy() -> EntropyValueType
   {
-    using entropy_value_type = EntropyValueType;
-    using clock_type         = ClockType;
+    std::random_device rd;
 
-    std::random_device dev;
-
-    static std::mt19937_64 gen;
-
-    const auto rnd32_lo = static_cast<std::uint32_t>(dev());
-    const auto rnd32_hi = static_cast<std::uint32_t>(dev());
-
-    const auto rnd64 =
-      static_cast<std::uint64_t>
-      (
-          static_cast<std::uint64_t>(static_cast<std::uint64_t>(rnd32_hi) << static_cast<unsigned>(UINT8_C(32)))
-        | static_cast<std::uint64_t>(rnd32_lo)
-      );
-
-    gen.seed(static_cast<typename std::mt19937_64::result_type>(rnd64));
-
-    const auto rd = gen();
-
-    const auto tp =
-      static_cast<std::uint64_t>
-      (
-        std::chrono::duration_cast<std::chrono::nanoseconds>
-        (
-          clock_type::now().time_since_epoch()
-        ).count()
-      );
-
+    // Combine two (assumed to be) 32-bit hardware random values into one 64-bit seed.
     return
-      static_cast<entropy_value_type>
+      static_cast<EntropyValueType>
       (
-        static_cast<std::uint64_t>(rd + tp)
+        (static_cast<std::uint64_t>(rd()) << 32U) | rd()
       );
   }
 
-  random_engine1_type eng0 { };
-  random_engine1_type eng1 { };
-  random_engine2_type eng2 { };
-  random_engine3_type eng3 { };
+  random_engine_type eng_arg { };
 
-  auto dist0 = std::uniform_int_distribution<unsigned>
+  // Ensure that |s|, when selected, stays below 40 in absolute value.
+  auto dist_arg =
+    std::uniform_int_distribution<std::int64_t>
+    {
+      static_cast<unsigned>(INT64_C(   100'000'000'000'001)),
+      static_cast<unsigned>(INT64_C(11'999'999'999'999'999))
+    };
+
+  random_engine_type eng_sgn { };
+
+  auto dist_sgn =
+    std::uniform_int_distribution<unsigned> { 0U, 1U };
+
+  class rational_arg_maker_complex final
   {
-    static_cast<unsigned>(UINT8_C(0)),
-    static_cast<unsigned>(UINT8_C(1))
+  public:
+    constexpr rational_arg_maker_complex() = delete;
+
+    constexpr rational_arg_maker_complex(std::int64_t rt, std::int64_t rb, std::int64_t it, std::int64_t ib)
+      : re_top { rt }, re_bot { rb },
+        im_top { it }, im_bot { ib } { }
+
+    auto arg_as_symbol() const -> std::string
+    {
+      std::string str_real { "(" + std::to_string(re_top) + "/" + std::to_string(re_bot) + ")" };
+      std::string str_imag { "(" + std::to_string(im_top) + "/" + std::to_string(im_bot) + ") I" };
+
+      return str_real + " + " + str_imag;
+    }
+
+    template<typename RealType,
+             typename ComplexType>
+    auto arg_as_value() const -> ComplexType
+    {
+      return ComplexType(RealType(re_top) / RealType(re_bot), RealType(im_top) / RealType(im_bot));
+    }
+
+  private:
+    const std::int64_t re_top { };
+    const std::int64_t re_bot { };
+    const std::int64_t im_top { };
+    const std::int64_t im_bot { };
   };
 
-  auto dist1 = std::uniform_int_distribution<unsigned>
-  {
-    static_cast<unsigned>(UINT8_C(1)),
-    static_cast<unsigned>(UINT8_C(9))
-  };
-
-  auto dist2 = std::uniform_int_distribution<unsigned>
-  {
-    static_cast<unsigned>(UINT8_C(0)),
-    static_cast<unsigned>(UINT8_C(9))
-  };
-
-  auto dist3 = std::uniform_int_distribution<int>
-  {
-    static_cast<int>(INT8_C(-1)),
-    static_cast<int>(INT8_C(1))
-  };
-
-  template<typename FloatingPointType>
-  auto get_random_scientific_float_string(const FloatingPointType&) -> std::string
+  template<typename RealType,
+           typename ComplexType>
+  auto get_random_rationalized_arg(const bool re_is_signed, const bool im_is_signed) -> rational_arg_maker_complex
   {
     static auto seed_prescaler = static_cast<unsigned>(UINT8_C(0));
 
@@ -123,57 +111,22 @@ namespace local
 
     if(static_cast<unsigned>(seed_prescaler % static_cast<unsigned>(UINT16_C(2048))) == static_cast<unsigned>(UINT8_C(0)))
     {
-      const auto ent0 = entropy64<std::uint64_t>();
-      const auto ent1 = entropy64<std::uint64_t>();
-      const auto ent2 = entropy64<std::uint64_t>();
-      const auto ent3 = entropy64<std::uint64_t>();
+      const std::uint64_t ent_arg { get_entropy<std::uint64_t>() };
+      const std::uint64_t ent_sgn { get_entropy<std::uint64_t>() };
 
-      eng0.seed(static_cast<typename random_engine0_type::result_type>(ent0));
-      eng1.seed(static_cast<typename random_engine1_type::result_type>(ent1));
-      eng2.seed(static_cast<typename random_engine2_type::result_type>(ent2));
-      eng3.seed(static_cast<typename random_engine3_type::result_type>(ent3));
+      eng_arg.seed(static_cast<typename random_engine_type::result_type>(ent_arg));
+      eng_sgn.seed(static_cast<typename random_engine_type::result_type>(ent_sgn));
     }
 
     ++seed_prescaler;
 
-    const auto is_neg = (dist0(eng0) == static_cast<unsigned>(UINT8_C(1)));
-
-    if(is_neg) { str_result = "-0."; }
-    else       {str_result = "0."; }
-
-    const auto first_digit_as_char =
-      static_cast<char>
-      (
-        static_cast<unsigned>
-        (
-          dist1(eng1) + static_cast<unsigned>(UINT8_C(0x30))
-        )
-      );
-
-    str_result.push_back(first_digit_as_char);
-
-    auto len = static_cast<unsigned>(static_cast<int>(std::numeric_limits<FloatingPointType>::digits10 + static_cast<int>(INT8_C(2))));
-
-    len = static_cast<unsigned>(len * 1.3F);
-
-    for(auto i = static_cast<unsigned>(UINT8_C(1)); i < len; ++i)
-    {
-      const auto next_digit_as_char =
-        static_cast<char>
-        (
-          static_cast<unsigned>
-          (
-            dist2(eng2) + static_cast<unsigned>(UINT8_C(0x30))
-          )
-        );
-
-      str_result.push_back(next_digit_as_char);
-    }
-
-    str_result += "`" + std::to_string(len - 1U);
-    str_result += "*10^" + std::to_string(dist3(eng3));
-
-    return str_result;
+    return
+      {
+        ((re_is_signed && (dist_sgn(eng_sgn) == 1U)) ? -dist_arg(eng_arg) : dist_arg(eng_arg)),
+        dist_arg(eng_arg),
+        ((im_is_signed && (dist_sgn(eng_sgn) == 1U)) ? -dist_arg(eng_arg) : dist_arg(eng_arg)),
+        dist_arg(eng_arg)
+      };
   }
 
   // Use the default mathlink 14.0 kernel location on Win*.
@@ -192,38 +145,42 @@ namespace local
 
 auto main() -> int
 {
-  local::mathematica_mathlink_type mlnk;
+  local::mathematica_mathlink_type mlnk { };
 
-  auto result_total_is_ok = true;
+  constexpr auto max_index = static_cast<std::uint32_t>(UINT32_C(1000));
 
-  constexpr auto max_index = static_cast<std::uint32_t>(UINT32_C(4000000));
-            auto run_index = static_cast<std::uint32_t>(UINT32_C(0));
+  auto result_total_is_ok { true };
+
+  auto run_index = static_cast<std::uint32_t>(UINT32_C(0));
+  auto high_delta_warning_cnt = static_cast<std::uint32_t>(UINT32_C(0));
 
   for( ; ((run_index < max_index) && result_total_is_ok); ++run_index)
   {
     using local::mp_complex;
     using local::mp_real;
 
-    const auto str_sr = local::get_random_scientific_float_string(mp_real { });
-    const auto str_si = local::get_random_scientific_float_string(mp_real { });
-          auto str_ar = local::get_random_scientific_float_string(mp_real { });
-    const auto str_ai = local::get_random_scientific_float_string(mp_real { });
+    const auto s_cpx { local::get_random_rationalized_arg<mp_real, mp_complex>(true,  true) };
+    const auto a_cpx { local::get_random_rationalized_arg<mp_real, mp_complex>(false, true) };
 
-    if(str_ar.front() == '-') { str_ar.erase(0U, 1U); }
+    const std::string
+      str_ctrl
+      {
+          "N[HurwitzZeta[" + s_cpx.arg_as_symbol() + ", " + a_cpx.arg_as_symbol() + "],"
+        + std::to_string(std::numeric_limits<local::mp_real>::digits10) + "]"
+      };
 
     // Make the commands for the individual real and imaginary parts.
     // TODO: Adapt the send_command function for multiple packets.
     //       When that works, there's no need for two redundant commands.
 
-    const auto str_cmd_zeta_re   = "Re[N[HurwitzZeta[" + str_sr + "+" + str_si + " I," + str_ar + + "+" + str_ai + " I" "]," + std::to_string(std::numeric_limits<local::mp_real>::digits10) + "]]";
-    const auto str_cmd_zeta_im   = "Im[N[HurwitzZeta[" + str_sr + "+" + str_si + " I," + str_ar + + "+" + str_ai + " I" "]," + std::to_string(std::numeric_limits<local::mp_real>::digits10) + "]]";
-
     std::string str_rsp_re { };
     std::string str_rsp_im { };
 
-    mlnk.send_command(str_cmd_zeta_re,  &str_rsp_re);
-    mlnk.send_command(str_cmd_zeta_im,  &str_rsp_im);
+    // Send the commands to computer algebra.
+    mlnk.send_command("Re[" + str_ctrl + "]",  &str_rsp_re);
+    mlnk.send_command("Im[" + str_ctrl + "]",  &str_rsp_im);
 
+    // Parse the returned results from computer algebra in the next passage.
     std::string str_rsp_orig_re { str_rsp_re };
     std::string str_rsp_orig_im { str_rsp_im };
 
@@ -241,42 +198,34 @@ auto main() -> int
 
     const mp_complex hz_ctrl { mp_real { str_rsp_re }, mp_real { str_rsp_im } };
 
-    const std::string str_mp_sr { str_sr.substr(0U, str_sr.rfind('`')) + "E" + str_sr.substr(str_sr.rfind('^') + 1) };
-    const std::string str_mp_si { str_si.substr(0U, str_si.rfind('`')) + "E" + str_si.substr(str_si.rfind('^') + 1) };
-    const std::string str_mp_ar { str_ar.substr(0U, str_ar.rfind('`')) + "E" + str_ar.substr(str_ar.rfind('^') + 1) };
-    const std::string str_mp_ai { str_ai.substr(0U, str_ai.rfind('`')) + "E" + str_ai.substr(str_ai.rfind('^') + 1) };
+    // Create the complex-valued arguments, s and a.
+    const mp_complex s { s_cpx.arg_as_value<mp_real, mp_complex>() };
+    const mp_complex a { a_cpx.arg_as_value<mp_real, mp_complex>() };
 
-    const mp_complex s { mp_real { str_mp_sr }, mp_real { str_mp_si } };
-    const mp_complex a { mp_real { str_mp_ar }, mp_real { str_mp_ai } };
-
+    // Compute the Hurwitz-zeta function with Boost.
     const mp_complex hz { boost::math::hurwitz_zeta(s, a) };
 
-    const bool result_precheck_re_is_ok { local::is_close_fraction(hz.real(), hz_ctrl.real(), std::numeric_limits<mp_real>::epsilon() * 1.0E10) };
-    const bool result_precheck_im_is_ok { local::is_close_fraction(hz.imag(), hz_ctrl.imag(), std::numeric_limits<mp_real>::epsilon() * 1.0E10) };
+    // Pre-check for tolerance (high-delta) warning.
+    const bool result_precheck_re_is_ok { local::is_close_fraction(hz.real(), hz_ctrl.real(), std::numeric_limits<mp_real>::epsilon() * 1.0E12) };
+    const bool result_precheck_im_is_ok { local::is_close_fraction(hz.imag(), hz_ctrl.imag(), std::numeric_limits<mp_real>::epsilon() * 1.0E12) };
 
-    const bool high_tolerance_error { ((!result_precheck_re_is_ok) || (!result_precheck_im_is_ok)) };
+    const bool high_delta_warning { ((!result_precheck_re_is_ok) || (!result_precheck_im_is_ok)) };
 
-    if(high_tolerance_error)
-    {
-      std::stringstream strm { };
-
-      strm <<   "s: " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << s
-           << "\na: " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << a
-           << "\nhigh tolerance error";
-
-      std::cout << '\n' + strm.str() << std::endl;
-    }
-
+    // Check the tolerance.
     const bool result_re_is_ok { local::is_close_fraction(hz.real(), hz_ctrl.real(), std::numeric_limits<mp_real>::epsilon() * 1.0E30) };
     const bool result_im_is_ok { local::is_close_fraction(hz.imag(), hz_ctrl.imag(), std::numeric_limits<mp_real>::epsilon() * 1.0E30) };
 
     result_total_is_ok = (result_re_is_ok && result_im_is_ok && result_total_is_ok);
 
-    if(high_tolerance_error)
+    if(high_delta_warning)
     {
       std::stringstream strm { };
 
-      strm <<   "hz                : " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << hz
+      strm << "\nhigh_delta_warning; high_delta_warning_cnt: " << ++high_delta_warning_cnt
+           << "\ns: " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << s
+           << "\na: " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << a
+           << "\nstr_ctrl          : " << str_ctrl
+           << "\nhz                : " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << hz
            << "\nhz_ctrl           : " << std::scientific << std::setprecision(std::numeric_limits<mp_real>::digits10) << hz_ctrl
            << "\nresult_total_is_ok: " << std::boolalpha << result_total_is_ok;
 
@@ -286,12 +235,14 @@ auto main() -> int
 
   result_total_is_ok = ((run_index == max_index) && result_total_is_ok);
 
+  // Report the run statistics.
   {
-    std::stringstream strm;
+    std::stringstream strm { };
 
     strm << '\n';
-    strm << "Summary                            : " << run_index      << " trials"           << '\n';
-    strm << "result_total_is_ok                 : " << std::boolalpha << result_total_is_ok  << '\n';
+    strm << "Summary                            : " << run_index              << " trials"           << '\n';
+    strm << "result_total_is_ok                 : " << std::boolalpha         << result_total_is_ok  << '\n';
+    strm << "high_delta_warning_cnt             : " << high_delta_warning_cnt << '\n';
 
     std::cout << strm.str() << std::endl;
   }

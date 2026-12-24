@@ -5,8 +5,6 @@
 //  or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#define WIDE_INTEGER_NAMESPACE ckormanyos
-
 #include <mathematica_mathlink/mathematica_mathlink.h>
 
 #include <boost/math/special_functions/hurwitz_zeta.hpp>
